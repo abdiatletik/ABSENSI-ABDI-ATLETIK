@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Absensi Abdi Club Atletik</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-brand">🏃‍♂️ Abdi Club Atletik</div>
+    <a href="daftar-wajah.html" class="nav-admin">Daftar Wajah</a>
+    <a href="admin.html" class="nav-admin">Admin</a>
+  </nav>
+
+  <main class="container">
+    <div class="hero">
+      <h1>Sistem Absensi Latihan</h1>
+      <p>Pilih peran Anda untuk melanjutkan</p>
+    </div>
+
+    <div class="role-cards">
+      <div class="role-card atlet" onclick="goTo('atlet.html')">
+        <div class="role-icon">🏅</div>
+        <h3>Atlet</h3>
+        <p>Absensi kehadiran latihan atlet</p>
+        <span class="arrow">Pilih &rarr;</span>
+      </div>
+      <div class="role-card pelatih" onclick="goTo('pelatih.html')">
+        <div class="role-icon">👨‍🏫</div>
+        <h3>Pelatih</h3>
+        <p>Absensi kehadiran latihan pelatih</p>
+        <span class="arrow">Pilih &rarr;</span>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    function goTo(page) { window.location.href = page; }
+  </script>
+</body>
+</html>

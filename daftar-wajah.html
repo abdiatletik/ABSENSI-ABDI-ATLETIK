@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daftar Wajah - Abdi Club Atletik</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.1.3/dist/face-api.min.js"></script>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-brand">🏃‍♂️ Abdi Club Atletik</div>
+    <a href="index.html" class="nav-back">Kembali</a>
+  </nav>
+
+  <main class="container">
+    <div class="page-header">
+      <h2>Daftarkan Wajah</h2>
+      <p>Ambil foto wajah untuk absensi otomatis nanti</p>
+    </div>
+
+    <div class="enroll-card">
+      <div class="form-group">
+        <label>Nama Lengkap</label>
+        <input type="text" id="namaDaftar" required placeholder="Masukkan nama lengkap">
+      </div>
+
+      <div class="form-group">
+        <label>Role</label>
+        <select id="roleDaftar" required>
+          <option value="atlet">Atlet</option>
+          <option value="pelatih">Pelatih</option>
+        </select>
+      </div>
+
+      <div class="camera-section">
+        <div class="camera-container">
+          <video id="video" autoplay muted playsinline></video>
+          <canvas id="canvas" style="display:none;"></canvas>
+        </div>
+        <div class="camera-controls">
+          <button id="btnStartKamera" class="btn-primary">Nyalakan Kamera</button>
+          <button id="btnAmbilFoto" class="btn-success" disabled>Ambil Foto</button>
+          <button id="btnSimpan" class="btn-primary" disabled>Simpan Data Wajah</button>
+        </div>
+        <div id="fotoCount" class="foto-count">Foto terambil: 0 / 5</div>
+      </div>
+
+      <div id="statusModel" class="model-status">Memuat model face recognition...</div>
+      <div id="pesan" class="pesan"></div>
+    </div>
+
+    <div class="info-box">
+      <h3>📋 Petunjuk Pendaftaran</h3>
+      <ol>
+        <li>Masukkan nama dan pilih role</li>
+        <li>Nyalakan kamera</li>
+        <li>Ambil 5 foto wajah (gerakkan kepala sedikit setiap foto)</li>
+        <li>Klik "Simpan Data Wajah"</li>
+        <li>Setelah terdaftar, gunakan fitur absensi dengan scan wajah</li>
+      </ol>
+    </div>
+  </main>
+
+  <script src="script.js"></script>
+  <script>
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.1.3/weights';
+    let isModelLoaded = false;
+    let capturedDescriptors = [];
+    let videoStream = null;
+
+    async function loadModels() {
+      try {
+        const statusEl = document.getElementById('statusModel');
+        await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+        isModelLoaded = true;
+        statusEl.textContent = 'Model face recognition siap';
+        statusEl.className = 'model-status success';
+      } catch (err) {
+        document.getElementById('statusModel').textContent = 'Gagal memuat model: ' + err.message;
+        console.error(err);
+      }
+    }
+
+    async function startCamera() {
+      const video = document.getElementById('video');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: 'user' }
+        });
+        videoStream = stream;
+        video.srcObject = stream;
+        await new Promise((resolve) => { video.onloadedmetadata = resolve; });
+        document.getElementById('btnStartKamera').disabled = true;
+        document.getElementById('btnAmbilFoto').disabled = false;
+        document.getElementById('btnStartKamera').textContent = 'Kamera Nyala';
+      } catch (err) {
+        alert('Gagal mengakses kamera: ' + err.message);
+      }
+    }
+
+    function ambilFoto() {
+      if (!isModelLoaded) {
+        alert('Model belum siap, tunggu sebentar');
+        return;
+      }
+
+      const video = document.getElementById('video');
+      const canvas = document.getElementById('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0);
+
+      faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks()
+        .withFaceDescriptor()
+        .then(async (result) => {
+          if (!result) {
+            alert('Wajah tidak terdeteksi, atur posisi wajah ke kamera');
+            return;
+          }
+
+          capturedDescriptors.push(result.descriptor);
+          const count = capturedDescriptors.length;
+          document.getElementById('fotoCount').textContent = `Foto terambil: ${count} / 5`;
+
+          if (count >= 5) {
+            document.getElementById('btnAmbilFoto').disabled = true;
+            document.getElementById('btnSimpan').disabled = false;
+          }
+        })
+        .catch((err) => {
+          console.error(err);
+          alert('Gagal memproses wajah');
+        });
+    }
+
+    async function simpanDataWajah() {
+      const nama = document.getElementById('namaDaftar').value.trim();
+      const role = document.getElementById('roleDaftar').value;
+
+      if (!nama || capturedDescriptors.length < 5) {
+        alert('Isi nama dan ambil minimal 5 foto');
+        return;
+      }
+
+      // Rata-rata deskriptor dari 5 foto
+      const avgDescriptor = capturedDescriptors.reduce((acc, desc) => {
+        return acc.add(desc);
+      }).div(capturedDescriptors.length);
+
+      const descriptorArray = Array.from(avgDescriptor);
+
+      const btn = document.getElementById('btnSimpan');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+
+      try {
+        const res = await fetch(`${API_URL}?action=saveFace`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nama,
+            role,
+            descriptor: descriptorArray,
+            tanggal: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })
+          })
+        });
+        const result = await res.json();
+        if (result.success) {
+          document.getElementById('pesan').className = 'pesan success';
+          document.getElementById('pesan').textContent = 'Data wajah berhasil disimpan! Silakan absensi.';
+          document.getElementById('btnSimpan').disabled = true;
+        } else {
+          document.getElementById('pesan').className = 'pesan error';
+          document.getElementById('pesan').textContent = result.error || 'Gagal menyimpan';
+          btn.disabled = false;
+          btn.textContent = 'Simpan Data Wajah';
+        }
+      } catch (err) {
+        document.getElementById('pesan').className = 'pesan error';
+        document.getElementById('pesan').textContent = 'Terjadi kesalahan jaringan';
+        btn.disabled = false;
+        btn.textContent = 'Simpan Data Wajah';
+      }
+    }
+
+    loadModels();
+
+    document.getElementById('btnStartKamera').addEventListener('click', startCamera);
+    document.getElementById('btnAmbilFoto').addEventListener('click', ambilFoto);
+    document.getElementById('btnSimpan').addEventListener('click', simpanDataWajah);
+  </script>
+</body>
+</html>

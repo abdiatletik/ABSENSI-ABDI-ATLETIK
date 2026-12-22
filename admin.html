@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Absensi - Abdi Club Atletik</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-brand">🏃‍♂️ Abdi Club Atletik</div>
+    <div class="nav-actions">
+      <button class="btn-logout" onclick="logoutAdmin()">Logout</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="page-header">
+      <h2>Dashboard Admin</h2>
+      <p>Rekap data absensi atlet dan pelatih</p>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-value" id="statTotal">0</div>
+        <div class="stat-label">Total Absensi</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statHadir">0</div>
+        <div class="stat-label">Hadir</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statIzin">0</div>
+        <div class="stat-label">Izin</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statSakit">0</div>
+        <div class="stat-label">Sakit</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statAlfa">0</div>
+        <div class="stat-label">Alfa</div>
+      </div>
+    </div>
+
+    <div class="filter-card">
+      <h3>📊 Filter Rekap Bulanan</h3>
+      <div class="filter-row">
+        <div class="form-group">
+          <label>Dari Tanggal</label>
+          <input type="date" id="filterDari">
+        </div>
+        <div class="form-group">
+          <label>Sampai Tanggal</label>
+          <input type="date" id="filterSampai">
+        </div>
+        <div class="form-group">
+          <label>Role</label>
+          <select id="filterRole">
+            <option value="">Semua</option>
+            <option value="atlet">Atlet</option>
+            <option value="pelatih">Pelatih</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Status</label>
+          <select id="filterStatus">
+            <option value="">Semua</option>
+            <option value="Hadir">Hadir</option>
+            <option value="Izin">Izin</option>
+            <option value="Sakit">Sakit</option>
+            <option value="Alfa">Alfa</option>
+          </select>
+        </div>
+        <button class="btn-filter" onclick="loadData()">Terapkan</button>
+        <button class="btn-reset" onclick="resetFilter()">Reset</button>
+        <button class="btn-export" onclick="exportCSV()">Export CSV</button>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <h3>Data Absensi</h3>
+      <div class="table-wrapper">
+        <table id="tabelAdmin">
+          <thead>
+            <tr>
+              <th>Waktu Input</th>
+              <th>Tanggal Latihan</th>
+              <th>Role</th>
+              <th>Nama</th>
+              <th>Cabang</th>
+              <th>Pelatih</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let allData = [];
+
+    function checkAdmin() {
+      const token = sessionStorage.getItem('admin_token');
+      if (!token) {
+        window.location.href = 'index.html';
+        return;
+      }
+      loadData();
+    }
+
+    async function loadData() {
+      try {
+        const res = await fetch(`${API_URL}?action=get`);
+        const data = await res.json();
+        allData = data.data || [];
+        renderStats(allData);
+        renderTabel(allData);
+      } catch (err) {
+        console.error('Gagal memuat data:', err);
+      }
+    }
+
+    function renderStats(data) {
+      const total = data.length;
+      const hadir = data.filter(d => d.status === 'Hadir').length;
+      const izin = data.filter(d => d.status === 'Izin').length;
+      const sakit = data.filter(d => d.status === 'Sakit').length;
+      const alfa = data.filter(d => d.status === 'Alfa').length;
+
+      document.getElementById('statTotal').textContent = total;
+      document.getElementById('statHadir').textContent = hadir;
+      document.getElementById('statIzin').textContent = izin;
+      document.getElementById('statSakit').textContent = sakit;
+      document.getElementById('statAlfa').textContent = alfa;
+    }
+
+    function renderTabel(data) {
+      const tbody = document.querySelector('#tabelAdmin tbody');
+      tbody.innerHTML = '';
+
+      data.forEach((row, idx) => {
+        const tr = document.createElement('tr');
+        const statusClass = 'status-' + row.status.toLowerCase();
+        tr.innerHTML = `
+          <td>${row.waktu || ''}</td>
+          <td>${row.tanggal || ''}</td>
+          <td><span class="badge role-${row.role}">${row.role}</span></td>
+          <td>${row.nama || ''}</td>
+          <td>${row.cabang || '-'}</td>
+          <td>${row.coach || '-'}</td>
+          <td><span class="badge ${statusClass}">${row.status || ''}</span></td>
+          <td><button class="btn-hapus" onclick="hapusData(${idx})">Hapus</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function applyFilters() {
+      const dari = document.getElementById('filterDari').value;
+      const sampai = document.getElementById('filterSampai').value;
+      const role = document.getElementById('filterRole').value;
+      const status = document.getElementById('filterStatus').value;
+
+      const filtered = allData.filter(row => {
+        if (dari && row.tanggal < dari) return false;
+        if (sampai && row.tanggal > sampai) return false;
+        if (role && row.role !== role) return false;
+        if (status && row.status !== status) return false;
+        return true;
+      });
+
+      renderStats(filtered);
+      renderTabel(filtered);
+    }
+
+    function resetFilter() {
+      document.getElementById('filterDari').value = '';
+      document.getElementById('filterSampai').value = '';
+      document.getElementById('filterRole').value = '';
+      document.getElementById('filterStatus').value = '';
+      renderStats(allData);
+      renderTabel(allData);
+    }
+
+    document.getElementById('filterDari').addEventListener('change', applyFilters);
+    document.getElementById('filterSampai').addEventListener('change', applyFilters);
+    document.getElementById('filterRole').addEventListener('change', applyFilters);
+    document.getElementById('filterStatus').addEventListener('change', applyFilters);
+
+    async function hapusData(index) {
+      if (!confirm('Yakin ingin menghapus data ini?')) return;
+      try {
+        await fetch(`${API_URL}?action=delete&index=${index}`, { method: 'DELETE' });
+        loadData();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    async function exportCSV() {
+      try {
+        const res = await fetch(`${API_URL}?action=get`);
+        const data = await res.json();
+        const rows = data.data || [];
+
+        let csv = 'Waktu Input,Tanggal Latihan,Role,Nama,Cabang,Pelatih,Status\n';
+        rows.forEach(r => {
+          csv += `${r.waktu},${r.tanggal},${r.role},${r.nama},${r.cabang},${r.coach},${r.status}\n`;
+        });
+
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'rekap-absen-abdi-club.csv';
+        a.click();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function logoutAdmin() {
+      sessionStorage.removeItem('admin_token');
+      window.location.href = 'index.html';
+    }
+
+    checkAdmin();
+  </script>
+</body>
+</html>

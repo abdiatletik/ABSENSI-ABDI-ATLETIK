@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Absensi Pelatih - Abdi Club Atletik</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.1.3/dist/face-api.min.js"></script>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-brand">🏃‍♂️ Abdi Club Atletik</div>
+    <a href="index.html" class="nav-back">Kembali</a>
+    <a href="daftar-wajah.html" class="nav-admin">Daftar Wajah</a>
+  </nav>
+
+  <main class="container">
+    <div class="page-header">
+      <h2>Absensi Pelatih</h2>
+      <p>Scan wajah atau pilih nama untuk absensi latihan pelatih</p>
+    </div>
+
+    <div class="schedule-info">
+      <h3>📅 Jadwal Latihan Minggu Ini</h3>
+      <div class="schedule-grid">
+        <div class="schedule-card">
+          <div class="day">Senin</div>
+          <div class="time">15.00 - Selesai</div>
+          <div class="jersey jersey-hitam">Jersey Hitam</div>
+        </div>
+        <div class="schedule-card">
+          <div class="day">Selasa</div>
+          <div class="time">15.00 - Selesai</div>
+          <div class="jersey jersey-merah">Jersey Merah</div>
+        </div>
+        <div class="schedule-card">
+          <div class="day">Rabu</div>
+          <div class="time">15.00 - Selesai</div>
+          <div class="jersey jersey-hitam">Jersey Hitam</div>
+        </div>
+        <div class="schedule-card">
+          <div class="day">Sabtu</div>
+          <div class="time">05.50 - Selesai</div>
+          <div class="jersey jersey-merah">Jersey Merah</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="face-scan-card">
+      <h3>🔍 Scan Wajah</h3>
+      <div class="scan-container">
+        <video id="videoPelatih" autoplay muted playsinline class="scan-video"></video>
+        <canvas id="canvasPelatih" style="display:none;"></canvas>
+      </div>
+      <div class="scan-controls">
+        <button id="btnStartScanPelatih" class="btn-primary">Nyalakan Kamera</button>
+        <button id="btnScanPelatih" class="btn-success" disabled>Scan & Deteksi Wajah</button>
+        <button id="btnStopScanPelatih" class="btn-secondary" disabled>Matikan Kamera</button>
+      </div>
+      <div id="scanResultPelatih" class="scan-result"></div>
+      <input type="hidden" id="detectedNamaPelatih" value="">
+    </div>
+
+    <form id="formPelatih" class="form-card">
+      <div class="form-group">
+        <label>Nama Pelatih</label>
+        <select id="namaPelatih" required>
+          <option value="">Pilih nama pelatih (atau scan wajah di atas)</option>
+          <option value="M.SURODIN">M.SURODIN</option>
+          <option value="ADE FADZLI KURNIAWAN">ADE FADZLI KURNIAWAN</option>
+          <option value="CANDRA ARI PUSPITA">CANDRA ARI PUSPITA</option>
+          <option value="DE FADZLI KURNIAWAN">DE FADZLI KURNIAWAN</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Tanggal Latihan</label>
+        <input type="date" id="tanggal" required>
+      </div>
+
+      <div class="form-group">
+        <label>Status Kehadiran</label>
+        <select id="status" required>
+          <option value="Hadir">Hadir</option>
+          <option value="Izin">Izin</option>
+          <option value="Sakit">Sakit</option>
+          <option value="Alfa">Alfa</option>
+        </select>
+      </div>
+
+      <button type="submit" class="btn-submit">Simpan Absensi</button>
+    </form>
+
+    <div id="pesan" class="pesan"></div>
+  </main>
+
+  <script src="script.js"></script>
+  <script>
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.1.3/weights';
+    let isModelLoadedPelatih = false;
+    let knownFaceDataPelatih = [];
+    let videoStreamPelatih = null;
+
+    async function loadModelsPelatih() {
+      try {
+        await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+        isModelLoadedPelatih = true;
+        loadKnownFacesPelatih();
+      } catch (err) {
+        console.error('Gagal memuat model:', err);
+      }
+    }
+
+    async function loadKnownFacesPelatih() {
+      try {
+        const res = await fetch(`${API_URL}?action=getFace`);
+        const data = await res.json();
+        knownFaceDataPelatih = (data.data || []).map(f => ({
+          nama: f.Nama,
+          role: f.Role,
+          descriptor: Float32Array.from(JSON.parse(f.Descriptor || '[]'))
+        })).filter(f => f.descriptor.length === 128);
+        console.log('Muatan wajah pelatih terdaftar:', knownFaceDataPelatih.length);
+      } catch (err) {
+        console.error('Gagal memuat data wajah:', err);
+      }
+    }
+
+    function cosineSimilarity(a, b) {
+      let dot = 0, normA = 0, normB = 0;
+      for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        normA += a[i] * a[i];
+        normB += b[i] * b[i];
+      }
+      return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+
+    async function startCameraPelatih() {
+      const video = document.getElementById('videoPelatih');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: 'user' }
+        });
+        videoStreamPelatih = stream;
+        video.srcObject = stream;
+        await new Promise((resolve) => { video.onloadedmetadata = resolve; });
+        document.getElementById('btnStartScanPelatih').disabled = true;
+        document.getElementById('btnScanPelatih').disabled = false;
+        document.getElementById('btnStopScanPelatih').disabled = false;
+        document.getElementById('btnStartScanPelatih').textContent = 'Kamera Nyala';
+      } catch (err) {
+        alert('Gagal mengakses kamera: ' + err.message);
+      }
+    }
+
+    function stopCameraPelatih() {
+      if (videoStreamPelatih) {
+        videoStreamPelatih.getTracks().forEach(t => t.stop());
+        videoStreamPelatih = null;
+      }
+      const video = document.getElementById('videoPelatih');
+      video.srcObject = null;
+      document.getElementById('btnStartScanPelatih').disabled = false;
+      document.getElementById('btnScanPelatih').disabled = true;
+      document.getElementById('btnStopScanPelatih').disabled = true;
+      document.getElementById('btnStartScanPelatih').textContent = 'Nyalakan Kamera';
+    }
+
+    async function scanWajahPelatih() {
+      if (!isModelLoadedPelatih) {
+        alert('Model face recognition belum siap');
+        return;
+      }
+
+      const video = document.getElementById('videoPelatih');
+      const canvas = document.getElementById('canvasPelatih');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0);
+
+      const resultDiv = document.getElementById('scanResultPelatih');
+      resultDiv.textContent = 'Mendeteksi wajah...';
+      resultDiv.className = 'scan-result';
+
+      try {
+        const detection = await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions())
+          .withFaceLandmarks()
+          .withFaceDescriptor();
+
+        if (!detection) {
+          resultDiv.textContent = 'Wajah tidak terdeteksi, atur posisi ke kamera';
+          resultDiv.className = 'scan-result error';
+          return;
+        }
+
+        const descriptor = detection.descriptor;
+        let bestMatch = null;
+        let bestSimilarity = 0.6;
+
+        knownFaceDataPelatih.forEach(known => {
+          const sim = cosineSimilarity(descriptor, known.descriptor);
+          if (sim > bestSimilarity) {
+            bestSimilarity = sim;
+            bestMatch = known;
+          }
+        });
+
+        if (bestMatch) {
+          document.getElementById('namaPelatih').value = bestMatch.nama;
+          document.getElementById('detectedNamaPelatih').value = bestMatch.nama;
+          resultDiv.textContent = `Wajah dikenali: ${bestMatch.nama} (${Math.round(bestSimilarity * 100)}% cocok)`;
+          resultDiv.className = 'scan-result success';
+        } else {
+          resultDiv.textContent = 'Wajah tidak dikenali. Silakan daftar wajah terlebih dahulu atau pilih nama manual.';
+          resultDiv.className = 'scan-result error';
+        }
+      } catch (err) {
+        console.error(err);
+        resultDiv.textContent = 'Gagal memproses scan wajah';
+        resultDiv.className = 'scan-result error';
+      }
+    }
+
+    loadModelsPelatih();
+
+    document.getElementById('tanggal').valueAsDate = new Date();
+
+    document.getElementById('btnStartScanPelatih').addEventListener('click', startCameraPelatih);
+    document.getElementById('btnScanPelatih').addEventListener('click', scanWajahPelatih);
+    document.getElementById('btnStopScanPelatih').addEventListener('click', stopCameraPelatih);
+
+    document.getElementById('formPelatih').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nama = document.getElementById('namaPelatih').value;
+      const tanggal = document.getElementById('tanggal').value;
+      const status = document.getElementById('status').value;
+      const btn = document.querySelector('.btn-submit');
+      const pesan = document.getElementById('pesan');
+
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      pesan.textContent = '';
+
+      try {
+        const res = await fetch(`${API_URL}?action=post`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            role: 'pelatih',
+            nama,
+            cabang: '-',
+            coach: nama,
+            tanggal,
+            status,
+            waktu: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })
+          })
+        });
+        const result = await res.json();
+        if (result.success) {
+          pesan.className = 'pesan success';
+          pesan.textContent = 'Absensi pelatih berhasil disimpan!';
+          document.getElementById('formPelatih').reset();
+          document.getElementById('tanggal').valueAsDate = new Date();
+          document.getElementById('detectedNamaPelatih').value = '';
+          document.getElementById('scanResultPelatih').textContent = '';
+          stopCameraPelatih();
+        } else {
+          pesan.className = 'pesan error';
+          pesan.textContent = result.error || 'Gagal menyimpan';
+        }
+      } catch (err) {
+        pesan.className = 'pesan error';
+        pesan.textContent = 'Terjadi kesalahan jaringan';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan Absensi';
+      }
+    });
+  </script>
+</body>
+</html>
